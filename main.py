@@ -1719,7 +1719,7 @@ async def run_broadcast(client, uid, account_ids=None, is_hot_reload=False):
 
                 # Fetch active groups and automatically leave any broadcast channels or muted/banned groups
                 cached_groups = []
-                async for dialog in tg_client.iter_dialogs(limit=100):
+                async for dialog in tg_client.iter_dialogs(limit=350):
                     # Auto-leave broadcast channels (keep only groups; broadcast channels cannot be posted to)
                     if dialog.is_channel and not dialog.is_group:
                         norm_ch_id = normalize_tg_id(dialog.id)
@@ -1748,7 +1748,7 @@ async def run_broadcast(client, uid, account_ids=None, is_hot_reload=False):
                 # Safety fallback: if target_groups had mismatch, use all active group dialogs
                 if not cached_groups:
                     logger.info(f"No groups matched filter for {acc['phone_number']}, falling back to active group dialogs")
-                    async for dialog in tg_client.iter_dialogs(limit=100):
+                    async for dialog in tg_client.iter_dialogs(limit=350):
                         if dialog.is_channel and not dialog.is_group:
                             continue
                         if dialog.is_group:
@@ -2130,7 +2130,7 @@ async def run_broadcast(client, uid, account_ids=None, is_hot_reload=False):
                                         n_j = await auto_join_gradual_groups_for_account(tg_cl, phone, uid, acc_id, max_joins=3)
                                         if n_j > 0:
                                             new_grps = []
-                                            async for dlg in tg_cl.iter_dialogs(limit=100):
+                                            async for dlg in tg_cl.iter_dialogs(limit=350):
                                                 if dlg.is_group:
                                                     is_r, _, _ = check_entity_restricted(dlg.entity)
                                                     if not is_r:
@@ -2269,7 +2269,7 @@ async def run_broadcast(client, uid, account_ids=None, is_hot_reload=False):
                     tg_c, s_str, p_num = clients[aid]
 
                     try:
-                        async for dlg in tg_c.iter_dialogs(limit=100):
+                        async for dlg in tg_c.iter_dialogs(limit=350):
                             if not db.get_broadcast_state(uid).get("running", False):
                                 break
 
@@ -2337,7 +2337,7 @@ async def run_broadcast(client, uid, account_ids=None, is_hot_reload=False):
                             db.set_account_broadcast_status(aid, status="active", cooldown_until=0)
                             # Refresh active groups in group_cache so newly joined groups are posted to in next cycle!
                             updated_grps = []
-                            async for dlg in tg_c.iter_dialogs(limit=100):
+                            async for dlg in tg_c.iter_dialogs(limit=350):
                                 if dlg.is_group:
                                     is_r, should_l, _ = check_entity_restricted(dlg.entity)
                                     if not is_r:
