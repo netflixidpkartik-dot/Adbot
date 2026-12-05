@@ -597,10 +597,10 @@ class EnhancedDatabaseManager:
         """Get user's ad delay."""
         try:
             doc = self.db.ad_delays.find_one({"user_id": user_id}, {"delay": 1})
-            return doc.get("delay", 300) if doc else 300
+            return doc.get("delay", 900) if doc else 900
         except Exception as e:
             logger.error(f"Failed to get ad delay for {user_id}: {e}")
-            return 300
+            return 900
 
     def set_user_ad_delay(self, user_id, delay):
         """Set user's ad delay."""

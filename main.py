@@ -885,16 +885,27 @@ async def appeal_spambot(tg_client, phone, user_id, acc_id=None):
     return
 
 
+NO_ADS_TITLE_MARKERS = ("禁广", "禁止广告", "禁广告", "🈲广", "已退压", "no ads", "no ad")
+
+def is_no_ads_title(title):
+    if not title:
+        return False
+    low = str(title).lower()
+    return any(k in low for k in NO_ADS_TITLE_MARKERS)
+
 def check_entity_restricted(entity):
     """
-    Check if an entity is restricted, muted, or write-forbidden.
+    Check if an entity is restricted, muted, write-forbidden, or explicitly No-Ads.
     Returns: (is_restricted, should_leave, reason)
     Policy:
     - If mute duration is <= 48 hours: should_leave = False (temporary mute/wait, ignore/stay).
-    - If permanent or longer than 48 hours: should_leave = True (leave group).
+    - If permanent, longer than 48 hours, or No-Ads group: should_leave = True (leave group).
     """
     if not entity:
         return False, False, None
+
+    if is_no_ads_title(getattr(entity, 'title', '')):
+        return True, True, "No-Ads group (禁广/已退压)"
 
     now = datetime.now(timezone.utc)
 
@@ -1093,20 +1104,45 @@ async def auto_join_gradual_groups_for_account(tg_client, phone, uid, acc_id, ma
         usernames = re.findall(r'(?:(?:https?://)?t\.me/|@)([a-zA-Z0-9_]{4,32})', all_links_text)
         usernames = [u for u in usernames if u.lower() not in ('addlist', 'joinchat', 'c', 'share', 'contact') and u not in folder_slugs and u not in invite_hashes]
 
+        # Priority order: 1) Private invite hashes (most active), 2) Public usernames, 3) Folder addlists
+        dm_h = getattr(config, 'FORWARD_DM_HASH', 'C42q9yVOumJkZjg9')
+        dm_gid = getattr(config, 'FORWARD_DM_GROUP_ID', -5576258867)
+        dm_ids = {dm_gid, normalize_tg_id(dm_gid), -5576258867, 5576258867, -1005576258867}
+        excluded_hashes = {"MLqpmCUH9noyOWVh", "0u_Sbv6bhtg3OGM0", dm_h}
+        stage2_slugs = {"en6OqjGyzYdjMTU1", "y_KAzjpFPnVjNjI1"}
+
+        acc_age_hours = 24.0
+        try:
+            acc_doc = db.get_account(acc_id)
+            c_at = acc_doc.get("created_at") if acc_doc else None
+            if isinstance(c_at, datetime):
+                c_naive = c_at.replace(tzinfo=None) if c_at.tzinfo else c_at
+                acc_age_hours = max(0.0, (datetime.now() - c_naive).total_seconds() / 3600.0)
+        except Exception:
+            pass
+
+        seen_keys = set()
         pending_targets = []
-        for s in folder_slugs:
-            key = f"slug:{s}"
-            # Always check folder slugs to ensure all missing/new groups are gradually joined!
-            if key not in dead_target_keys:
-                pending_targets.append(("slug", s, key))
         for h in invite_hashes:
+            if h in excluded_hashes:
+                continue
             key = f"hash:{h}"
-            if key not in already_joined_keys and key not in dead_target_keys:
+            if key not in seen_keys and key not in already_joined_keys and key not in dead_target_keys:
+                seen_keys.add(key)
                 pending_targets.append(("hash", h, key))
         for u in usernames:
             key = f"user:{u.lower()}"
-            if key not in already_joined_keys and key not in dead_target_keys:
+            if key not in seen_keys and key not in already_joined_keys and key not in dead_target_keys:
+                seen_keys.add(key)
                 pending_targets.append(("user", u, key))
+        for s in folder_slugs:
+            if s in stage2_slugs and acc_age_hours < 12.0:
+                continue
+            key = f"slug:{s}"
+            # Always check eligible folder slugs so missing groups are gradually joined
+            if key not in seen_keys and key not in dead_target_keys:
+                seen_keys.add(key)
+                pending_targets.append(("slug", s, key))
 
         # Prioritize @accounthubai at top of pending targets so it's always joined first
         accounthubai_target = ("user", "accounthubai", "user:accounthubai")
@@ -1117,11 +1153,7 @@ async def auto_join_gradual_groups_for_account(tg_client, phone, uid, acc_id, ma
             return 0
 
         joined_this_cycle = 0
-        newly_joined_peers = []
         mute_settings = InputPeerNotifySettings(silent=True, mute_until=datetime(2038, 1, 1, tzinfo=timezone.utc))
-        dm_h = getattr(config, 'FORWARD_DM_HASH', 'C42q9yVOumJkZjg9')
-        dm_gid = getattr(config, 'FORWARD_DM_GROUP_ID', -5576258867)
-        dm_ids = {dm_gid, normalize_tg_id(dm_gid), -5576258867, 5576258867, -1005576258867}
 
         for target_type, target_val, target_key in pending_targets:
             if joined_this_cycle >= max_joins:
@@ -1135,22 +1167,37 @@ async def auto_join_gradual_groups_for_account(tg_client, phone, uid, acc_id, ma
                             chats_list = getattr(invite, 'chats', [])
                             for ch in chats_list:
                                 try:
+                                    ch_title = getattr(ch, 'title', str(ch.id))
+                                    if is_no_ads_title(ch_title):
+                                        logger.info(f"Auto-Join: Skipping No-Ads folder chat {ch_title}")
+                                        continue
                                     inp_peers.append(await tg_client.get_input_entity(ch))
-                                    db.add_target_group(uid, ch.id, getattr(ch, 'title', str(ch.id)))
+                                    db.add_target_group(uid, ch.id, ch_title)
                                     ch_uname = (getattr(ch, 'username', '') or '').lower()
                                     if ch_uname == 'accounthubai':
                                         asyncio.create_task(handle_group_join_verification(tg_client, ch, phone, context="auto_join_slug_chat"))
                                 except Exception:
                                     pass
-                            if not inp_peers:
-                                for p in getattr(invite, 'peers', []):
-                                    try:
-                                        inp_peers.append(await tg_client.get_input_entity(p))
-                                    except Exception:
-                                        pass
                             if inp_peers:
+                                before_fids = set()
+                                try:
+                                    res_f = await tg_client(functions.messages.GetDialogFiltersRequest())
+                                    for flt in getattr(res_f, 'filters', res_f):
+                                        if type(flt).__name__ == 'DialogFilterChatlist' and getattr(flt, 'id', 0):
+                                            before_fids.add(flt.id)
+                                except Exception:
+                                    pass
                                 try:
                                     await tg_client(chatlists.JoinChatlistInviteRequest(slug=target_val, peers=inp_peers))
+                                    # Immediately free chatlist tab while keeping groups joined
+                                    try:
+                                        res_f2 = await tg_client(functions.messages.GetDialogFiltersRequest())
+                                        for flt in getattr(res_f2, 'filters', res_f2):
+                                            fid = getattr(flt, 'id', 0)
+                                            if type(flt).__name__ == 'DialogFilterChatlist' and fid and fid not in before_fids:
+                                                await tg_client(chatlists.LeaveChatlistRequest(chatlist=InputChatlistDialogFilter(filter_id=fid), peers=[]))
+                                    except Exception:
+                                        pass
                                 except Exception:
                                     for p in inp_peers:
                                         try:
@@ -1162,7 +1209,6 @@ async def auto_join_gradual_groups_for_account(tg_client, phone, uid, acc_id, ma
                                         await tg_client(UpdateNotifySettingsRequest(peer=InputNotifyPeer(p), settings=mute_settings))
                                     except Exception:
                                         pass
-                                newly_joined_peers.extend(inp_peers)
                                 joined_this_cycle += len(inp_peers)
                                 logger.info(f"Auto-Join: Account {phone} joined folder {target_val} ({len(inp_peers)} groups)")
 
@@ -1174,21 +1220,23 @@ async def auto_join_gradual_groups_for_account(tg_client, phone, uid, acc_id, ma
                                     if joined_this_cycle >= max_joins:
                                         break
                                     try:
+                                        gid_val = getattr(p, 'channel_id', None) or getattr(p, 'chat_id', None)
+                                        title = str(gid_val or "")
+                                        for c in getattr(invite, 'chats', []):
+                                            if c.id == gid_val:
+                                                title = getattr(c, 'title', title)
+                                                break
+                                        if is_no_ads_title(title):
+                                            logger.info(f"Auto-Join: Skipping No-Ads missing folder group {title}")
+                                            continue
                                         inp = await tg_client.get_input_entity(p)
                                         await tg_client(functions.channels.JoinChannelRequest(channel=inp))
                                         await tg_client(UpdateNotifySettingsRequest(peer=InputNotifyPeer(inp), settings=mute_settings))
-                                        newly_joined_peers.append(inp)
                                         joined_this_cycle += 1
-                                        gid_val = getattr(p, 'channel_id', None) or getattr(p, 'chat_id', None)
                                         if gid_val:
-                                            title = str(gid_val)
-                                            for c in getattr(invite, 'chats', []):
-                                                if c.id == gid_val:
-                                                    title = getattr(c, 'title', title)
-                                                    break
                                             db.add_target_group(uid, -int(f"100{gid_val}") if gid_val > 0 else gid_val, title)
                                         logger.info(f"Auto-Join: Account {phone} gradually joined missing group {title} ({joined_this_cycle}/{max_joins} this cycle)")
-                                        await asyncio.sleep(random.uniform(2.5, 4.0))
+                                        await asyncio.sleep(random.uniform(3.0, 5.0))
                                     except FloodWaitError as fe:
                                         logger.warning(f"Auto-Join FloodWait for {phone}: {fe.seconds}s. Pausing gradual joins for this cycle.")
                                         break
@@ -1206,19 +1254,34 @@ async def auto_join_gradual_groups_for_account(tg_client, phone, uid, acc_id, ma
 
                 elif target_type == "hash":
                     try:
+                        # Pre-check invite title to skip No-Ads groups before joining
+                        try:
+                            chk_inv = await tg_client(functions.messages.CheckChatInviteRequest(hash=target_val))
+                            chk_title = getattr(chk_inv, 'title', '') or getattr(getattr(chk_inv, 'chat', None), 'title', '')
+                            if is_no_ads_title(chk_title):
+                                logger.info(f"Auto-Join: Skipping No-Ads invite +{target_val} ({chk_title})")
+                                db.record_account_joined_target(acc_id, target_key)
+                                continue
+                        except Exception:
+                            pass
+
                         res = await tg_client(functions.messages.ImportChatInviteRequest(hash=target_val))
                         chats = getattr(res, 'chats', [])
                         if not chats and hasattr(res, 'updates'):
                             chats = getattr(res.updates, 'chats', [])
                         for c in chats:
+                            c_title = getattr(c, 'title', str(c.id))
+                            if is_no_ads_title(c_title):
+                                logger.info(f"Auto-Join: Leaving No-Ads group +{target_val} ({c_title})")
+                                await safe_leave_group(tg_client, c.id, user_id=uid)
+                                continue
                             c_norm = normalize_tg_id(c.id)
                             # Protect DM group from being added to ad target groups
                             if target_val != dm_h and c.id not in dm_ids and c_norm not in dm_ids:
-                                db.add_target_group(uid, c.id, getattr(c, 'title', str(c.id)))
+                                db.add_target_group(uid, c.id, c_title)
                             try:
                                 inp = await tg_client.get_input_entity(c)
                                 await tg_client(UpdateNotifySettingsRequest(peer=InputNotifyPeer(inp), settings=mute_settings))
-                                newly_joined_peers.append(inp)
                             except Exception:
                                 pass
                         joined_this_cycle += 1
@@ -1241,12 +1304,16 @@ async def auto_join_gradual_groups_for_account(tg_client, phone, uid, acc_id, ma
                 elif target_type == "user":
                     try:
                         entity = await tg_client.get_entity(target_val)
+                        ent_title = getattr(entity, 'title', target_val)
+                        if is_no_ads_title(ent_title):
+                            logger.info(f"Auto-Join: Skipping No-Ads group @{target_val} ({ent_title})")
+                            db.record_account_joined_target(acc_id, target_key)
+                            continue
                         await tg_client(functions.channels.JoinChannelRequest(channel=entity))
-                        db.add_target_group(uid, entity.id, getattr(entity, 'title', target_val))
+                        db.add_target_group(uid, entity.id, ent_title)
                         try:
                             inp = await tg_client.get_input_entity(entity)
                             await tg_client(UpdateNotifySettingsRequest(peer=InputNotifyPeer(inp), settings=mute_settings))
-                            newly_joined_peers.append(inp)
                         except Exception:
                             pass
                         joined_this_cycle += 1
@@ -1281,7 +1348,6 @@ async def auto_join_gradual_groups_for_account(tg_client, phone, uid, acc_id, ma
                     db.mark_target_link_dead(target_key, e)
                     db.record_account_joined_target(acc_id, target_key)
 
-        await ensure_groups_folder(tg_client, newly_joined_peers)
         return joined_this_cycle
     except Exception as e:
         logger.error(f"Error in auto_join_gradual_groups_for_account for {phone}: {e}")
@@ -1887,6 +1953,16 @@ async def run_broadcast(client, uid, account_ids=None, is_hot_reload=False):
                     nonlocal sent_count, failed_count
                     try:
                         acc_id_s = str(acc_id)
+                        is_warmup_acc = False
+                        try:
+                            acc_doc = db.get_account(acc_id)
+                            c_at = acc_doc.get("created_at") if acc_doc else None
+                            if isinstance(c_at, datetime):
+                                c_naive = c_at.replace(tzinfo=None) if c_at.tzinfo else c_at
+                                if (datetime.now() - c_naive).total_seconds() < 24 * 3600:
+                                    is_warmup_acc = True
+                        except Exception:
+                            pass
                         if start_stagger > 0:
                             if not await _sleep_if_running(start_stagger):
                                 return
@@ -1900,7 +1976,8 @@ async def run_broadcast(client, uid, account_ids=None, is_hot_reload=False):
                                     return
 
                         if acc_id_s in global_acc_last_sent_ts:
-                            rem_send = 30.0 - (time.time() - global_acc_last_sent_ts[acc_id_s])
+                            min_send_gap = 90.0 if is_warmup_acc else 75.0
+                            rem_send = min_send_gap - (time.time() - global_acc_last_sent_ts[acc_id_s])
                             if rem_send > 0:
                                 logger.info(f"Cooldown guard: Account {phone} waiting {rem_send:.1f}s before next send.")
                                 if not await _sleep_if_running(rem_send):
@@ -2109,8 +2186,8 @@ async def run_broadcast(client, uid, account_ids=None, is_hot_reload=False):
                                 await send_dm_log(uid, f"<b>❌ Failed to send to {group_name}:</b> {err_str}")
                                 await asyncio.sleep(2)
                                 continue
-                            # Safe per-account delay between its own sends (30–45 seconds)
-                            per_acc_delay = random.uniform(30, 45)
+                            # Safe per-account delay between its own sends (90-140s warmup, 75-110s normal)
+                            per_acc_delay = random.uniform(90, 140) if is_warmup_acc else random.uniform(75, 110)
                             elapsed_wait = 0.0
                             while elapsed_wait < per_acc_delay:
                                 if not db.get_broadcast_state(uid).get("running", False):

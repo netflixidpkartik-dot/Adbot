@@ -29,38 +29,63 @@ FORWARD_DM_SUPPORT_HANDLE = os.getenv("FORWARD_DM_SUPPORT_HANDLE", "negi_support
 FORWARD_DM_GROUP_ID = int(os.getenv("FORWARD_DM_GROUP_ID", "-5576258867"))
 FORWARD_DM_SUPPORT_ID = 8104033602
 
-# Master Auto-Join Group Links (Folders, Private Invite Links & Specific Groups)
+# Master Auto-Join Group Links (Private-First Priority -> Public -> Folders)
 DEFAULT_GROUP_LINKS = [
-    # Master Group Folder (contains 79 clean verified groups)
-    "https://t.me/addlist/PjNnZHg5tC0wNTE1",
-
-    # Pending Admin Approval Groups (Join Request Sent)
-    "https://t.me/amzvietmuaban",
-    "https://t.me/bbtgpt1",
-    "https://t.me/CLASHOFCLANS_BUY_SELL_GROUP",
-    "https://t.me/+QJCv-28Fzs5lOWM1",
+    # Priority #1: Active Private Invite Links
+    "https://t.me/+mFoCDwASFYNiNjQ8",
+    "https://t.me/+cLz0i1nX_CQ2YzVl",
+    "https://t.me/+WKTQVZwwaaVhZDY8",
+    "https://t.me/+yqg5D_wWAGkwYjQx",
+    "https://t.me/+dkBs5_lToVxjMzhk",
+    "https://t.me/+zKhrYSRf6HxkNDE1",
+    "https://t.me/+9wou_RPuVpY0NGVl",
+    "https://t.me/+AZ72ReA3vvxlZmQ1",
+    "https://t.me/+gKVz8BKBWpFlYTM0",
+    "https://t.me/+kOU_wXQOZSc5ZTU0",
+    "https://t.me/+FIGdPXPQxQg5MjNl",
+    "https://t.me/+Jr_UhqdJEZs1ZTZl",
+    "https://t.me/+KQWhoU_OPt8xODVk",
+    "https://t.me/+xZwui3aGCTwyYWU5",
+    "https://t.me/+AWhitgV67yJkNzI0",
+    "https://t.me/+081dlCzdCi8yN2I0",
+    "https://t.me/+bYvAkiSWBL5lNjVl",
+    "https://t.me/joinchat/FwAZpxdwmTHP2W1sPydPAQ",
+    "https://t.me/+IESKdujIQfhhYjM1",
+    "https://t.me/joinchat/GxqUyxzQCFgf4KEcXxee3Q",
+    "https://t.me/+MbrZH6d6PKswNDI1",
+    "https://t.me/+HhhFYvKw0nczMzU1",
+    "https://t.me/+q1gJr7082_MxZTU1",
+    "https://t.me/+hS1x36bGtJY5MDc1",
     "https://t.me/+L1AHiAB7MxAwNmE1",
     "https://t.me/+rdn_ERmGjFFhYmNl",
     "https://t.me/+QKrr9QvbeU9lNDE0",
-
-    # Private Group Links (t.me/+...)
-    "https://t.me/+0QqL8kDYvj5kZWU9",
-    "https://t.me/+0OQGzZGozfpiZmI1",
     "https://t.me/+jIqbDrZ3sTkyZTU1",
-    "https://t.me/+Hy9fPyPLPEo0Mzhl",
-    "https://t.me/+X3xKPHHp5pk1Mjc9",
-    "https://t.me/+ELmqgjS-IyQwOTc1",
     "https://t.me/+sdwPkxJ9XGFkODU0",
     "https://t.me/+Cr9PSlMcpuNlOWQ9",
     "https://t.me/+gQVG2lcmJXdkMjFl",
     "https://t.me/+43XWbtOkISEwNTA1",
-    "https://t.me/+C42q9yVOumJkZjg9",          # Target group for DMs
     "https://t.me/+5awfQBjtDrE4YjQ5",
     "https://t.me/+XFLGlu5QFws2MjIx",
+    "https://t.me/+hjpS3mW9xkhhMmI1",
+    "https://t.me/+QJCv-28Fzs5lOWM1",
+    "https://t.me/+0QqL8kDYvj5kZWU9",
+    "https://t.me/+0OQGzZGozfpiZmI1",
+    "https://t.me/+Hy9fPyPLPEo0Mzhl",
+    "https://t.me/+X3xKPHHp5pk1Mjc9",
+    "https://t.me/+ELmqgjS-IyQwOTc1",
     "https://t.me/+4_l5EAm196YzNGNh",
     "https://t.me/+_kM5DymPn5U2YTNh",
-    "https://t.me/+hjpS3mW9xkhhMmI1",
     "https://t.me/+l8jV1bsbMq8wMDE1",
+
+    # Public Groups
+    "https://t.me/amzvietmuaban",
+    "https://t.me/bbtgpt1",
+    "https://t.me/CLASHOFCLANS_BUY_SELL_GROUP",
+
+    # Folder Addlists (Master first for Day-0, Part 1 & Part 2 staged after warmup)
+    "https://t.me/addlist/PjNnZHg5tC0wNTE1",
+    "https://t.me/addlist/en6OqjGyzYdjMTU1",
+    "https://t.me/addlist/y_KAzjpFPnVjNjI1",
 ]
 
 # Image URLs
